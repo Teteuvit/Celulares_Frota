@@ -148,8 +148,6 @@ function irPara(nova) { aba = nova; ajustarMenu(); desenhar(); }
 
 function desenhar() {
   if (!E.pronto.frotas || !E.pronto.aparelhos) { $("#tela").innerHTML = '<p class="fraco">Carregando…</p>'; return; }
-  const total = pendencias(E).filter((p) => p.chave !== "nome").reduce((s, x) => s + x.itens.length, 0);
-  $("#contPend").textContent = total; $("#contPend").hidden = !total;
   // mantém o cursor na busca quando a tela é redesenhada
   const foco = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   ({ aparelhos: telaAparelhos, frotas: telaFrotas, conferencia: telaConferencia, historico: telaHistorico })[aba]();
@@ -512,10 +510,15 @@ function importar() {
 }
 
 // ---------- Conferência ----------
+// cada lista fica recolhida; lembra quais o usuário abriu (a tela é redesenhada quando o banco muda)
+const abertas = new Set();
 function telaConferencia() {
-  $("#tela").innerHTML = `<h1>Conferência</h1><p class="sub">O que precisa de atenção. Some sozinho quando for resolvido.</p>` +
-    pendencias(E).map((p) => `<div class="cartao pend"><h3>${p.t} <span class="fraco">(${p.itens.length})</span></h3><div class="fraco">${p.d}</div>
-      ${p.itens.length ? `<ul>${p.itens.map((i) => typeof i === "string" ? `<li>${esc(i)}</li>` : `<li>${esc(i.texto)}${ehAdmin() ? ` <button class="link" data-resolver="${esc(i.id)}">Resolvido</button>` : ""}</li>`).join("")}</ul>` : '<div style="margin-top:6px;color:#166534;font-weight:600">Tudo certo.</div>'}</div>`).join("");
+  $("#tela").innerHTML = `<h1>Conferência</h1><p class="sub">O que precisa de atenção. Clique em um item para ver a lista. Some sozinho quando for resolvido.</p>` +
+    pendencias(E).map((p) => `<details class="cartao pend" data-chave="${p.chave}" ${abertas.has(p.chave) ? "open" : ""}>
+      <summary><h3 style="display:inline">${p.t}</h3> <span class="selo ${p.itens.length ? "s-manutencao" : "s-entregue"}">${p.itens.length || "ok"}</span></summary>
+      <div class="fraco" style="margin-top:6px">${p.d}</div>
+      ${p.itens.length ? `<ul>${p.itens.map((i) => typeof i === "string" ? `<li>${esc(i)}</li>` : `<li>${esc(i.texto)}${ehAdmin() ? ` <button class="link" data-resolver="${esc(i.id)}">Resolvido</button>` : ""}</li>`).join("")}</ul>` : '<div style="margin-top:6px;color:#166534;font-weight:600">Tudo certo.</div>'}</details>`).join("");
+  document.querySelectorAll("details[data-chave]").forEach((d) => (d.ontoggle = () => (d.open ? abertas.add(d.dataset.chave) : abertas.delete(d.dataset.chave))));
   document.querySelectorAll("[data-resolver]").forEach((b) => (b.onclick = async () => {
     try { const w = writeBatch(db); w.delete(doc(db, "divergencias", b.dataset.resolver)); await w.commit(); }
     catch (e) { aviso(erroFirebase(e)); }
