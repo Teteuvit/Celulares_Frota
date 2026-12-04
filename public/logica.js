@@ -158,3 +158,27 @@ export function linhasExportacao(frotas, aparelhos) {
   return out;
 }
 export const csv = (rows) => "﻿" + rows.map((l) => l.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
+
+// "Adicionar em quantidade": lista colada FROTA<tab>PLACA comparada com o cadastro
+export function planejarFrotas(texto, frotasAtuais = {}, substituir = false) {
+  const r = { gravar: [], novas: [], atualizadas: [], iguais: [], conflitos: [], placaEmUso: [], invalidas: [], repetidas: [] };
+  const vistas = new Set();
+  // placa -> frota, considerando o cadastro e o que esta lista já vai gravar
+  const donoPlaca = {};
+  Object.values(frotasAtuais).forEach((f) => { if (f.placa && f.ativa !== false) donoPlaca[f.placa] = f.numero; });
+  for (const { numero, placa } of lerFrotas(texto)) {
+    if (!/^[A-Z0-9]{1,10}$/.test(numero) || (placa && !placaValida(placa))) { r.invalidas.push(`${numero || "?"} ${placa}`.trim()); continue; }
+    if (vistas.has(numero)) { r.repetidas.push(numero); continue; }
+    vistas.add(numero);
+    const atual = frotasAtuais[numero];
+    if (atual && (atual.placa || "") === placa) { r.iguais.push(numero); continue; }
+    if (placa && donoPlaca[placa] && donoPlaca[placa] !== numero) { r.placaEmUso.push({ numero, placa, dona: donoPlaca[placa] }); continue; }
+    if (atual && atual.placa && placa !== atual.placa && !substituir) { r.conflitos.push({ numero, atual: atual.placa, nova: placa }); continue; }
+    if (atual && !placa) { r.iguais.push(numero); continue; } // lista sem placa não apaga a placa cadastrada
+    if (atual?.placa) delete donoPlaca[atual.placa];
+    if (placa) donoPlaca[placa] = numero;
+    (atual ? r.atualizadas : r.novas).push(numero);
+    r.gravar.push({ numero, placa });
+  }
+  return r;
+}

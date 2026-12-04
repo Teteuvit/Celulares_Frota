@@ -115,3 +115,20 @@ test("planilhas reais", { skip: !fs.existsSync(new URL("aparelhos.txt", real)) }
   assert.equal(p.divergencias.length, 3);
   assert.equal(p.invalidas.length, 0);
 });
+
+import { planejarFrotas } from "../public/logica.js";
+test("adicionar frotas em quantidade", () => {
+  const atuais = { 152: { numero: "152", placa: "BBB2B22" }, 154: { numero: "154", placa: "" }, 160: { numero: "160", placa: "CCC3C33" } };
+  const texto = "AL-01\tAAA1A11\n152\tBBB2B22\n154\tDDD4D44\n160\tEEE5E55\n170\tCCC3C33\n171\tXYZ\n172\tFFF6F66\n172\tFFF6F66\n173";
+  const r = planejarFrotas(texto, atuais);
+  assert.deepEqual(r.novas, ["AL01", "172", "173"]);
+  assert.deepEqual(r.atualizadas, ["154"]);
+  assert.deepEqual(r.iguais, ["152"]);
+  assert.deepEqual(r.conflitos, [{ numero: "160", atual: "CCC3C33", nova: "EEE5E55" }]);
+  assert.deepEqual(r.placaEmUso, [{ numero: "170", placa: "CCC3C33", dona: "160" }]);
+  assert.deepEqual(r.invalidas, ["171 XYZ"]);
+  assert.deepEqual(r.repetidas, ["172"]);
+  const s = planejarFrotas("160\tEEE5E55\n161\tCCC3C33", atuais, true);
+  assert.deepEqual(s.atualizadas, ["160"]);
+  assert.deepEqual(s.novas, ["161"]); // a placa antiga da 160 ficou livre
+});

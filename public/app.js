@@ -4,7 +4,7 @@ import { getFirestore, doc, getDoc, collection, onSnapshot, query, orderBy, limi
 import { firebaseConfig } from "./firebase-config.js";
 import {
   CONTRATO, STATUS, dois, normFrota, normPlaca, placaValida, nomeLimpo, normCodigo, codigoValido, numCod, rotulo, dataBR,
-  planejarImportacao, entreguesDaFrota, pendencias, nomeAcao, validarMovimento, linhasExportacao, csv
+  planejarImportacao, planejarFrotas, entreguesDaFrota, pendencias, nomeAcao, validarMovimento, linhasExportacao, csv
 } from "./logica.js";
 
 const ADMIN = "matheuscarvalho@celulares.frota"; // o mesmo e-mail de admin() no firestore.rules
@@ -327,7 +327,7 @@ function telaFrotas() {
   const inativas = Object.values(E.frotas).filter((f) => f.ativa === false).length;
   $("#tela").innerHTML = `
     <div class="barra" style="justify-content:space-between"><div><h1>Frotas</h1><p class="sub" style="margin:0">A placa fica na frota; o aparelho aponta para a frota.${inativas ? ` ${inativas} inativa(s) oculta(s).` : ""}</p></div>
-      <div class="barra" style="margin:0">${ehAdmin() ? '<button class="btn" id="importar">Importar planilhas</button>' : ""}${podeEditar() ? '<button class="btn principal" id="novaFrota">+ Nova frota</button>' : ""}</div></div>
+      <div class="barra" style="margin:0">${ehAdmin() ? '<button class="btn" id="importar">Importar planilhas</button>' : ""}${podeEditar() ? '<button class="btn" id="emQuantidade">Adicionar em quantidade</button><button class="btn principal" id="novaFrota">+ Nova frota</button>' : ""}</div></div>
     <div class="cartao" style="margin-top:14px">
       <div class="chips" style="margin-bottom:12px">${[["todas", "Todas"], ["sem", "Sem celular"], ["com", "Com celular"]].map(([k, t]) => `<button class="chip ${filtroFrota === k ? "ativo" : ""}" data-ff="${k}">${t}</button>`).join("")}</div>
       <div style="overflow-x:auto"><table><thead><tr><th>Frota</th><th>Placa</th><th>Celular</th><th></th></tr></thead><tbody>
@@ -339,6 +339,45 @@ function telaFrotas() {
   document.querySelectorAll("[data-ed]").forEach((x) => (x.onclick = () => editarFrota(x.dataset.ed)));
   $("#novaFrota") && ($("#novaFrota").onclick = () => editarFrota(null));
   $("#importar") && ($("#importar").onclick = importar);
+  $("#emQuantidade") && ($("#emQuantidade").onclick = adicionarEmQuantidade);
+}
+
+// cola a lista copiada do Excel (FROTA e PLACA) e grava tudo de uma vez
+function adicionarEmQuantidade() {
+  const plano = () => planejarFrotas($("#fLista").value, E.frotas, $("#fSubstituir").checked);
+  const lista = (titulo, itens, classe) => itens.length ? `<div class="${classe}"><b>${titulo} (${itens.length}):</b> ${itens.map(esc).join(", ")}</div>` : "";
+  caixa("Adicionar frotas em quantidade", `
+    <div class="fraco">Copie no Excel as colunas <b>FROTA</b> e <b>PLACA</b> e cole abaixo, uma frota por linha. Frota sem placa também é aceita.</div>
+    <textarea id="fLista" rows="12" placeholder="152&#9;ABC1D23&#10;154&#9;DEF4G56&#10;AL-01&#9;GHI7J89" style="font-family:Consolas,monospace"></textarea>
+    <label style="display:flex;gap:8px;font-weight:600"><input type="checkbox" id="fSubstituir" style="width:auto"> Substituir placas diferentes das já cadastradas</label>
+    <div id="fPrevia"></div>`, "Adicionar",
+    () => {
+      const previa = () => {
+        if (!$("#fLista").value.trim()) { $("#fPrevia").innerHTML = ""; return; }
+        const r = plano();
+        $("#fPrevia").innerHTML =
+          `<div style="margin-bottom:6px">Vai gravar: <b>${r.novas.length}</b> frota(s) nova(s) e <b>${r.atualizadas.length}</b> placa(s) atualizada(s). Já iguais: ${r.iguais.length}.</div>` +
+          lista("Placa diferente da cadastrada, não será alterada (marque \"Substituir\" para trocar)", r.conflitos.map((c) => `${c.numero}: ${c.atual} → ${c.nova}`), "aviso") +
+          lista("Placa já usada por outra frota, ignorada", r.placaEmUso.map((c) => `${c.numero} (${c.placa} é da ${c.dona})`), "aviso") +
+          lista("Repetidas na lista, valeu a primeira", r.repetidas, "aviso") +
+          lista("Linhas inválidas, ignoradas", r.invalidas, "erro");
+      };
+      $("#fLista").oninput = previa; $("#fSubstituir").onchange = previa;
+      $("#fLista").focus();
+    },
+    async () => {
+      const r = plano();
+      if (!r.gravar.length) return "Nada novo para gravar.";
+      const porLote = ehAdmin() ? 400 : 15;
+      for (let i = 0; i < r.gravar.length; i += porLote) {
+        const b = writeBatch(db);
+        r.gravar.slice(i, i + porLote).forEach((f) => b.set(doc(db, "frotas", f.numero), {
+          ...(E.frotas[f.numero] || { contrato: CONTRATO }), numero: f.numero, placa: f.placa, ativa: true
+        }));
+        await b.commit();
+      }
+      aviso(`${r.novas.length} frota(s) adicionada(s), ${r.atualizadas.length} atualizada(s).`);
+    });
 }
 
 function editarFrota(numero) {
