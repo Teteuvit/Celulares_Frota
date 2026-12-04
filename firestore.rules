@@ -4,6 +4,7 @@ rules_version = '2';
 //   administrador  o e-mail em admin(): tudo, inclusive importar planilhas e resolver divergências
 //   editor         cadastra e movimenta aparelhos, cadastra e edita frotas
 //   consulta       só vê
+// Sem login: só leitura de frotas e aparelhos (sem nomes de pessoas).
 // Os demais usuários recebem o perfil em usuarios/{email}, campo "perfil", criado SOMENTE pelo Console.
 // Todo cadastro ou movimentação de aparelho precisa gravar junto um registro no histórico, que não pode ser alterado nem apagado.
 service cloud.firestore {
@@ -15,13 +16,15 @@ service cloud.firestore {
     function temPerfil() { return admin() || (logado() && perfil() in ['editor', 'consulta']); }
     function podeEditar() { return admin() || (logado() && perfil() == 'editor'); }
     function registro(id) { return /databases/$(database)/documents/historico/$(id); }
+    function responsavel(c) { return /databases/$(database)/documents/responsaveis/$(c); }
 
     match /usuarios/{usuario} {
       allow get: if logado() && email() == usuario;
     }
 
+    // frotas e aparelhos: leitura pública (só número, placa, código e situação); gravação só com login
     match /frotas/{numero} {
-      allow read: if temPerfil();
+      allow read: if true;
       allow create, update: if podeEditar()
         && request.resource.data.numero == numero
         && numero.matches('^[A-Z0-9]{1,10}$')
@@ -33,23 +36,36 @@ service cloud.firestore {
     }
 
     match /aparelhos/{codigo} {
-      allow read: if temPerfil();
+      allow read: if true;
       allow create, update: if podeEditar()
+        // documento público: nada de nome de pessoa nem e-mail aqui
+        && request.resource.data.keys().hasOnly(['codigo', 'status', 'frota', 'contrato', 'atualizado', 'ultimoRegistro'])
         && request.resource.data.codigo == codigo
         && codigo.matches('^PBCEL-[0-9]{2,3}$')
         && request.resource.data.status in ['entregue', 'configurado', 'manutencao', 'extraviado', 'baixado']
         && request.resource.data.frota is string
-        && request.resource.data.recebedor is string
         && request.resource.data.contrato is string
-        // entregue exige frota e nome de quem recebeu; manutenção, extravio e baixa não ficam presos a frota
-        && (request.resource.data.status != 'entregue' || (request.resource.data.frota != '' && request.resource.data.recebedor.size() >= 3))
+        && (request.resource.data.status != 'entregue' || request.resource.data.frota != '')
         && (request.resource.data.status in ['entregue', 'configurado'] || request.resource.data.frota == '')
         && request.resource.data.atualizado == request.time
-        && request.resource.data.atualizadoPor == email()
         // cada gravação aponta para um registro novo do histórico, criado na mesma operação
         && request.resource.data.ultimoRegistro is string
         && (resource == null || request.resource.data.ultimoRegistro != resource.data.ultimoRegistro)
-        && getAfter(registro(request.resource.data.ultimoRegistro)).data.codigo == codigo;
+        && getAfter(registro(request.resource.data.ultimoRegistro)).data.codigo == codigo
+        // entregue exige o nome de quem recebeu (área restrita), menos na importação da planilha antiga
+        && (request.resource.data.status != 'entregue'
+            || getAfter(registro(request.resource.data.ultimoRegistro)).data.acao == 'Importado da planilha'
+            || getAfter(responsavel(codigo)).data.recebedor.size() >= 3);
+      allow delete: if admin();
+    }
+
+    // nome de quem está com cada aparelho: só quem tem login
+    match /responsaveis/{codigo} {
+      allow read: if temPerfil();
+      allow create, update: if podeEditar()
+        && request.resource.data.recebedor is string
+        && request.resource.data.atualizado == request.time
+        && request.resource.data.atualizadoPor == email();
       allow delete: if admin();
     }
 
@@ -61,7 +77,8 @@ service cloud.firestore {
         && request.resource.data.codigo is string
         && request.resource.data.acao is string
         && request.resource.data.quem is string
-        && request.resource.data.quem.size() > 0;
+        && request.resource.data.quem.size() > 0
+        && (request.resource.data.acao != 'Importado da planilha' || admin());
       allow update, delete: if false;
     }
 

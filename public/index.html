@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<div class="entrada" id="entrada">
+<div class="entrada" id="entrada" hidden>
   <form id="login" class="cartao-login">
     <img class="logo-empresa" src="logo-planob.jpg" alt="Plano B" width="910" height="137">
     <h1>Celulares da Frota</h1>
@@ -17,20 +17,20 @@
     <label class="campo">Senha<input id="senha" type="password" autocomplete="current-password" placeholder="sua senha" required></label>
     <div class="erro" id="erro-login" role="alert" hidden></div>
     <button type="submit" class="btn principal" id="entrar" style="width:100%">Entrar</button>
-    <p class="fraco" style="text-align:center;margin:14px 0 0">Acesso restrito a usuários autorizados.</p>
+    <button type="button" class="link" id="voltar" style="justify-self:center">Voltar sem entrar</button>
   </form>
 </div>
 
-<div class="app" id="app" hidden>
+<div class="app" id="app">
   <aside>
     <div class="marca"><img src="logo-planob.jpg" alt="Plano B" width="910" height="137"><div>Celulares da Frota</div></div>
     <nav id="menu" aria-label="Telas">
       <button data-aba="aparelhos" class="ativo">Aparelhos</button>
       <button data-aba="frotas">Frotas</button>
-      <button data-aba="conferencia">Conferência <span class="cont" id="contPend" hidden></span></button>
-      <button data-aba="historico">Histórico</button>
+      <button data-aba="conferencia" data-restrito hidden>Conferência <span class="cont" id="contPend" hidden></span></button>
+      <button data-aba="historico" data-restrito hidden>Histórico</button>
     </nav>
-    <div class="rodape"><span id="quem-logado"></span><button id="sair">Sair</button></div>
+    <div class="rodape"><span id="quem-logado"></span><button id="sair">Entrar</button></div>
   </aside>
   <main class="conteudo" id="tela"><p class="fraco">Carregando…</p></main>
 </div>

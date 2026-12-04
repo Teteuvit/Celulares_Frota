@@ -19,10 +19,13 @@ const auth = configurado ? getAuth(app) : null;
 const db = configurado ? getFirestore(app) : null;
 
 // estado lido do banco (atualiza sozinho)
-const E = { frotas: {}, aparelhos: {}, historico: [], divergencias: [], email: "", perfil: "", nome: "", pronto: { frotas: false, aparelhos: false } };
+// aparelhos e frotas são públicos (leitura sem login); nome de quem recebeu fica em "responsaveis", só para quem tem login
+const E = { frotas: {}, aparelhos: {}, base: {}, resp: {}, historico: [], divergencias: [], email: "", perfil: "", nome: "", pronto: { frotas: false, aparelhos: false } };
 let desligar = [];
+const logado = () => !!E.perfil;
 const podeEditar = () => E.perfil === "admin" || E.perfil === "editor";
 const ehAdmin = () => E.perfil === "admin";
+const CAMPOS_PUBLICOS = ["codigo", "status", "frota", "contrato", "atualizado", "ultimoRegistro"];
 
 function aviso(texto) {
   const el = $("#aviso"); el.textContent = texto; el.classList.add("mostrar");
@@ -34,48 +37,88 @@ function erroFirebase(e) {
   return "Não foi possível gravar: " + (e?.message || e);
 }
 
-// ---------- login ----------
+// ---------- login (opcional: sem login o site só mostra Aparelhos e Frotas) ----------
+const abrirLogin = () => { $("#erro-login").hidden = true; $("#entrada").hidden = false; $("#usuario").focus(); };
+$("#voltar").onclick = () => { $("#entrada").hidden = true; };
+$("#sair").onclick = () => (logado() ? signOut(auth) : abrirLogin());
 $("#login").onsubmit = async (e) => {
   e.preventDefault();
   const erro = $("#erro-login"); erro.hidden = true;
-  if (!configurado) { erro.textContent = "O site ainda não foi ligado ao Firebase (firebase-config.js vazio)."; erro.hidden = false; return; }
   const usuario = $("#usuario").value.trim().toLowerCase();
   $("#entrar").disabled = true;
-  try { await signInWithEmailAndPassword(auth, usuario.includes("@") ? usuario : usuario + DOMINIO, $("#senha").value); }
+  try { await signInWithEmailAndPassword(auth, usuario.includes("@") ? usuario : usuario + DOMINIO, $("#senha").value); $("#senha").value = ""; }
   catch (err) { erro.textContent = /invalid|wrong|not-found|credential/.test(err.code || "") ? "Usuário ou senha incorretos." : "Não foi possível entrar: " + (err.code || err.message); erro.hidden = false; }
   finally { $("#entrar").disabled = false; }
 };
-$("#sair").onclick = () => signOut(auth);
+
+function ajustarMenu() {
+  document.querySelectorAll("#menu [data-restrito]").forEach((b) => (b.hidden = !logado()));
+  if (!logado() && (aba === "conferencia" || aba === "historico")) aba = "aparelhos";
+  document.querySelectorAll("#menu button").forEach((x) => x.classList.toggle("ativo", x.dataset.aba === aba));
+  $("#quem-logado").textContent = logado() ? `${E.email.replace(DOMINIO, "")} · ${{ admin: "Administrador", editor: "Editor", consulta: "Consulta" }[E.perfil]}` : "Visualização pública";
+  $("#sair").textContent = logado() ? "Sair" : "Entrar";
+}
 
 if (configurado) onAuthStateChanged(auth, async (usuario) => {
-  desligar.forEach((f) => f()); desligar = [];
-  if (!usuario) { $("#app").hidden = true; $("#entrada").hidden = false; return; }
-  E.email = usuario.email;
-  try {
-    if (E.email === ADMIN) { E.perfil = "admin"; E.nome = ""; }
-    else {
-      const s = await getDoc(doc(db, "usuarios", E.email));
-      if (!s.exists() || !["editor", "consulta"].includes(s.data().perfil)) throw new Error("sem perfil");
-      E.perfil = s.data().perfil; E.nome = s.data().nome || "";
+  E.perfil = ""; E.email = usuario?.email || ""; E.nome = "";
+  if (usuario) {
+    try {
+      if (E.email === ADMIN) E.perfil = "admin";
+      else {
+        const s = await getDoc(doc(db, "usuarios", E.email));
+        if (!s.exists() || !["editor", "consulta"].includes(s.data().perfil)) throw new Error("sem perfil");
+        E.perfil = s.data().perfil; E.nome = s.data().nome || "";
+      }
+      $("#entrada").hidden = true;
+    } catch (err) {
+      const erro = $("#erro-login");
+      erro.textContent = `O usuário ${E.email} ainda não tem perfil liberado. Peça ao administrador.`; erro.hidden = false;
+      await signOut(auth); return;
     }
-  } catch (err) {
-    const erro = $("#erro-login");
-    erro.textContent = `O usuário ${E.email} ainda não tem perfil liberado. Peça ao administrador.`; erro.hidden = false;
-    await signOut(auth); return;
   }
-  $("#quem-logado").textContent = `${E.email.replace(DOMINIO, "")} · ${{ admin: "Administrador", editor: "Editor", consulta: "Consulta" }[E.perfil]}`;
-  $("#entrada").hidden = true; $("#app").hidden = false;
+  ajustarMenu();
   ouvir();
 });
-else $("#erro-login").hidden = false, $("#erro-login").textContent = "O site ainda não foi ligado ao Firebase (firebase-config.js vazio).";
+else $("#tela").innerHTML = '<div class="erro">O site ainda não foi ligado ao Firebase (firebase-config.js vazio).</div>';
+
+// junta o aparelho público com o nome de quem recebeu (quando há login)
+function juntar() {
+  E.aparelhos = {};
+  for (const [c, a] of Object.entries(E.base)) E.aparelhos[c] = { ...a, recebedor: E.resp[c]?.recebedor || "" };
+}
 
 function ouvir() {
-  const porId = (alvo, chave) => (snap) => { E[alvo] = {}; snap.forEach((d) => (E[alvo][d.id] = d.data())); E.pronto[chave] = true; desenhar(); };
+  desligar.forEach((f) => f()); desligar = [];
+  E.resp = {}; E.historico = []; E.divergencias = []; E.pronto = { frotas: false, aparelhos: false };
   const falha = (e) => { console.error(e); $("#tela").innerHTML = `<div class="erro">${esc(erroFirebase(e))}</div>`; };
-  desligar.push(onSnapshot(collection(db, "frotas"), porId("frotas", "frotas"), falha));
-  desligar.push(onSnapshot(collection(db, "aparelhos"), porId("aparelhos", "aparelhos"), falha));
+  desligar.push(onSnapshot(collection(db, "frotas"), (s) => { E.frotas = {}; s.forEach((d) => (E.frotas[d.id] = d.data())); E.pronto.frotas = true; desenhar(); }, falha));
+  desligar.push(onSnapshot(collection(db, "aparelhos"), (s) => { E.base = {}; s.forEach((d) => (E.base[d.id] = d.data())); juntar(); E.pronto.aparelhos = true; desenhar(); migrar(); }, falha));
+  if (!logado()) return;
+  desligar.push(onSnapshot(collection(db, "responsaveis"), (s) => { E.resp = {}; s.forEach((d) => (E.resp[d.id] = d.data())); juntar(); desenhar(); }, falha));
   desligar.push(onSnapshot(query(collection(db, "historico"), orderBy("quando", "desc"), limit(500)), (s) => { E.historico = s.docs.map((d) => d.data()); desenhar(); }, falha));
   desligar.push(onSnapshot(collection(db, "divergencias"), (s) => { E.divergencias = s.docs.map((d) => ({ id: d.id, ...d.data() })); desenhar(); }, falha));
+}
+
+// aparelhos gravados pela primeira versão guardavam o nome no documento público: o administrador move para "responsaveis"
+let migrando = false;
+async function migrar() {
+  if (!ehAdmin() || migrando) return;
+  const velhos = Object.values(E.base).filter((a) => Object.keys(a).some((k) => !CAMPOS_PUBLICOS.includes(k)));
+  if (!velhos.length) return;
+  migrando = true;
+  try {
+    for (let i = 0; i < velhos.length; i += 5) {
+      const b = writeBatch(db), agora = serverTimestamp();
+      velhos.slice(i, i + 5).forEach((a) => {
+        const id = idRegistro(a.codigo);
+        b.set(doc(db, "historico", id), { quando: agora, codigo: a.codigo, acao: "Ajuste de privacidade", de: "", para: rotulo(a.status, a.frota), obs: "Nome de quem recebeu passou para área restrita.", recebedor: a.recebedor || "", quem: "Sistema", email: E.email });
+        b.set(doc(db, "responsaveis", a.codigo), { recebedor: a.recebedor || "", atualizado: agora, atualizadoPor: E.email });
+        b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: a.status, frota: a.frota || "", contrato: a.contrato || CONTRATO, atualizado: agora, ultimoRegistro: id });
+      });
+      await b.commit();
+    }
+  } catch (e) { aviso(erroFirebase(e)); }
+  finally { migrando = false; }
 }
 
 // ---------- caixa de diálogo ----------
@@ -101,10 +144,9 @@ function caixa(titulo, html, okTexto, aoAbrir, aoSalvar, soFechar) {
 // ---------- telas ----------
 let aba = "aparelhos", filtro = "todos", busca = "", filtroFrota = "todas", buscaHist = "";
 document.querySelectorAll("#menu button").forEach((b) => (b.onclick = () => irPara(b.dataset.aba)));
-function irPara(nova) { aba = nova; document.querySelectorAll("#menu button").forEach((x) => x.classList.toggle("ativo", x.dataset.aba === aba)); desenhar(); }
+function irPara(nova) { aba = nova; ajustarMenu(); desenhar(); }
 
 function desenhar() {
-  if ($("#app").hidden) return;
   if (!E.pronto.frotas || !E.pronto.aparelhos) { $("#tela").innerHTML = '<p class="fraco">Carregando…</p>'; return; }
   const total = pendencias(E).filter((p) => p.chave !== "nome").reduce((s, x) => s + x.itens.length, 0);
   $("#contPend").textContent = total; $("#contPend").hidden = !total;
@@ -127,7 +169,7 @@ function telaAparelhos() {
     (!q || [a.codigo, a.frota, E.frotas[a.frota]?.placa, a.recebedor].join(" ").toLowerCase().includes(q)));
   $("#tela").innerHTML = `
     <div class="barra" style="justify-content:space-between"><div><h1>Aparelhos</h1><p class="sub" style="margin:0">${CONTRATO} · ${todos.length} aparelhos cadastrados</p></div>
-      <div class="barra" style="margin:0"><button class="btn" id="exportar">Exportar planilha</button>${podeEditar() ? '<button class="btn principal" id="novo">+ Cadastrar aparelho</button>' : ""}</div></div>
+      <div class="barra" style="margin:0">${logado() ? '<button class="btn" id="exportar">Exportar planilha</button>' : ""}${podeEditar() ? '<button class="btn principal" id="novo">+ Cadastrar aparelho</button>' : ""}</div></div>
     <div class="kpis" style="margin-top:14px">
       <button class="kpi" data-f="entregue"><b>${conta("entregue")}</b><span>Entregues às frotas</span></button>
       <button class="kpi" data-f="configurado"><b>${conta("configurado")}</b><span>Configurados (disponíveis)</span></button>
@@ -139,15 +181,15 @@ function telaAparelhos() {
         <input id="busca" placeholder="Buscar código, frota, placa ou nome" value="${esc(busca)}">
         <div class="chips">${["todos", ...Object.keys(STATUS)].map((s) => `<button class="chip ${filtro === s ? "ativo" : ""}" data-f="${s}">${s === "todos" ? "Todos" : STATUS[s].split(" (")[0]}</button>`).join("")}</div>
       </div>
-      <div style="overflow-x:auto"><table><thead><tr><th>Código</th><th>Frota</th><th>Placa</th><th>Entregue para</th><th>Situação</th><th class="oculta-mobile">Atualizado</th><th></th></tr></thead><tbody>
+      <div style="overflow-x:auto"><table><thead><tr><th>Código</th><th>Frota</th><th>Placa</th>${logado() ? "<th>Entregue para</th>" : ""}<th>Situação</th><th class="oculta-mobile">Atualizado</th><th></th></tr></thead><tbody>
       ${lista.map((a) => `<tr>
         <td class="cod">${esc(a.codigo)}</td>
         <td>${a.frota ? `<b>${esc(a.frota)}</b>${a.status !== "entregue" ? ' <span class="fraco">(reservado)</span>' : ""}` : '<span class="fraco">—</span>'}</td>
         <td>${a.frota ? placaDe(a.frota) : ""}</td>
-        <td>${a.recebedor ? esc(a.recebedor) : '<span class="fraco">—</span>'}</td>
+        ${logado() ? `<td>${a.recebedor ? esc(a.recebedor) : '<span class="fraco">—</span>'}</td>` : ""}
         <td>${selo(a.status)}</td>
         <td class="oculta-mobile fraco">${dataBR(a.atualizado)}</td>
-        <td style="text-align:right;white-space:nowrap">${podeEditar() ? `<button class="btn peq" data-mov="${esc(a.codigo)}">Movimentar</button> ` : ""}<button class="btn peq" data-hist="${esc(a.codigo)}">Histórico</button></td>
+        <td style="text-align:right;white-space:nowrap">${podeEditar() ? `<button class="btn peq" data-mov="${esc(a.codigo)}">Movimentar</button> ` : ""}${logado() ? `<button class="btn peq" data-hist="${esc(a.codigo)}">Histórico</button>` : ""}</td>
       </tr>`).join("") || `<tr><td colspan="7" class="vazio">${todos.length ? "Nenhum aparelho encontrado." : "Nenhum aparelho cadastrado ainda." + (ehAdmin() ? " Use Frotas → Importar planilhas." : "")}</td></tr>`}
       </tbody></table></div>
     </div>`;
@@ -157,7 +199,7 @@ function telaAparelhos() {
   document.querySelectorAll("[data-mov]").forEach((x) => (x.onclick = () => movimentar(x.dataset.mov)));
   document.querySelectorAll("[data-hist]").forEach((x) => (x.onclick = () => verHistorico(x.dataset.hist)));
   $("#novo") && ($("#novo").onclick = cadastrar);
-  $("#exportar").onclick = exportar;
+  $("#exportar") && ($("#exportar").onclick = exportar);
 }
 
 // ---------- gravação ----------
@@ -179,15 +221,13 @@ async function gravar({ codigo, antes, depois, obs, quem, recolher }) {
   if (recolher && depois.status === "entregue")
     entreguesDaFrota(E.aparelhos, depois.frota).filter((a) => a.codigo !== codigo).forEach((a) => {
       const id = registrar(a.codigo, "Recolhido (troca)", rotulo(a.status, a.frota) + (a.recebedor ? ` (com ${a.recebedor})` : ""), rotulo("configurado", ""), `Substituído por ${codigo} na frota ${depois.frota}`, "");
-      b.set(doc(db, "aparelhos", a.codigo), { ...a, status: "configurado", frota: "", recebedor: "", atualizado: agora, atualizadoPor: E.email, ultimoRegistro: id });
+      b.set(doc(db, "responsaveis", a.codigo), { recebedor: "", atualizado: agora, atualizadoPor: E.email });
+      b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: "configurado", frota: "", contrato: a.contrato || CONTRATO, atualizado: agora, ultimoRegistro: id });
     });
   const de = antes ? rotulo(antes.status, antes.frota) + (antes.recebedor ? ` (com ${antes.recebedor})` : "") : "";
   const id = registrar(codigo, nomeAcao(antes, depois), de, rotulo(depois.status, depois.frota), obs, depois.recebedor);
-  b.set(doc(db, "aparelhos", codigo), {
-    codigo, contrato: antes?.contrato || CONTRATO, obs: obs || antes?.obs || "",
-    status: depois.status, frota: depois.frota, recebedor: depois.recebedor,
-    atualizado: agora, atualizadoPor: E.email, ultimoRegistro: id
-  });
+  b.set(doc(db, "responsaveis", codigo), { recebedor: depois.recebedor || "", atualizado: agora, atualizadoPor: E.email });
+  b.set(doc(db, "aparelhos", codigo), { codigo, status: depois.status, frota: depois.frota, contrato: antes?.contrato || CONTRATO, atualizado: agora, ultimoRegistro: id });
   await b.commit();
 }
 
@@ -292,7 +332,7 @@ function telaFrotas() {
       <div class="chips" style="margin-bottom:12px">${[["todas", "Todas"], ["sem", "Sem celular"], ["com", "Com celular"]].map(([k, t]) => `<button class="chip ${filtroFrota === k ? "ativo" : ""}" data-ff="${k}">${t}</button>`).join("")}</div>
       <div style="overflow-x:auto"><table><thead><tr><th>Frota</th><th>Placa</th><th>Celular</th><th></th></tr></thead><tbody>
       ${lista.map((f) => `<tr><td><b>${esc(f.numero)}</b></td><td>${placaDe(f.numero)}</td>
-        <td>${f.aps.map((a) => `<span class="cod">${a.codigo}</span>${a.recebedor ? ` <span class="fraco">(${esc(a.recebedor)})</span>` : ""}`).join(", ") || '<span class="selo s-extraviado">Sem celular</span>'}${f.res.length ? ` <span class="fraco">(reservado: ${f.res.map((a) => a.codigo).join(", ")})</span>` : ""}</td>
+        <td>${f.aps.map((a) => `<span class="cod">${a.codigo}</span>${logado() && a.recebedor ? ` <span class="fraco">(${esc(a.recebedor)})</span>` : ""}`).join(", ") || '<span class="selo s-extraviado">Sem celular</span>'}${f.res.length ? ` <span class="fraco">(reservado: ${f.res.map((a) => a.codigo).join(", ")})</span>` : ""}</td>
         <td style="text-align:right">${podeEditar() ? `<button class="btn peq" data-ed="${esc(f.numero)}">Editar</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="vazio">Nenhuma frota.</td></tr>'}
       </tbody></table></div></div>`;
   document.querySelectorAll("[data-ff]").forEach((x) => (x.onclick = () => { filtroFrota = x.dataset.ff; desenhar(); }));
@@ -359,12 +399,12 @@ function importar() {
       }
       // aparelhos: cada um confere o próprio registro no histórico; poucos por lote para respeitar o limite das regras
       const agora = serverTimestamp();
-      for (let i = 0; i < p.aparelhos.length; i += 8) {
+      for (let i = 0; i < p.aparelhos.length; i += 6) {
         const b = writeBatch(db);
-        p.aparelhos.slice(i, i + 8).forEach((a) => {
+        p.aparelhos.slice(i, i + 6).forEach((a) => {
           const id = idRegistro(a.codigo);
           b.set(doc(db, "historico", id), { quando: agora, codigo: a.codigo, acao: "Importado da planilha", de: "", para: rotulo(a.status, a.frota), obs: "", recebedor: "", quem, email: E.email });
-          b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: a.status, frota: a.frota, recebedor: "", contrato: CONTRATO, obs: "", atualizado: agora, atualizadoPor: E.email, ultimoRegistro: id });
+          b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: a.status, frota: a.frota, contrato: CONTRATO, atualizado: agora, ultimoRegistro: id });
         });
         await b.commit();
       }
