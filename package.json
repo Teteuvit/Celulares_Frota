@@ -1,0 +1,11 @@
+{
+  "name": "celulares-frota",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Controle dos celulares de operação vinculados às frotas",
+  "scripts": {
+    "start": "node servidor.js",
+    "test": "node --test test/"
+  }
+}

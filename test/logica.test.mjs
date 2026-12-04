@@ -1,0 +1,117 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {
+  normFrota, normCodigo, normPlaca, placaValida, lerFrotas, lerAparelhos, planejarImportacao,
+  pendencias, nomeAcao, validarMovimento, linhasExportacao
+} from "../public/logica.js";
+
+// placas inventadas: dados reais ficam fora do código
+const FROTAS = "FROTA\tPLACA\nAL-01\tAAA1A11\n152\tBBB2B22\n154\tCCC3C33\n174\tDDD4D44\n230\tEEE5E55\n206\tFFF6F66";
+const APARELHOS = [
+  "FROTA\tCÓDIGO\tSTATUS\tPLACA",
+  "206\tESTÁ SEM CELULAR",
+  "152\tPBCEL-20\tENTREGUE",
+  "154\tPBCEL-20\tENTREGUE",
+  "AL01\tPBCEL-31\tENTREGUE",
+  "A DEF.\tPBCEL-34\tCONFIGURADO",
+  "129\tPBCEL-41\tENTREGUE\tGGG7G77",
+  "129\tPBCEL-42\tENTREGUE\tHHH8H88",
+  "230\tPBCEL-61\tENTREGUE\tDDD4D44"
+].join("\n");
+
+test("normalização", () => {
+  assert.equal(normFrota("AL-01"), "AL01");
+  assert.equal(normFrota(" al 01 "), "AL01");
+  assert.equal(normCodigo("pbcel 7"), "PBCEL-07");
+  assert.equal(normCodigo("62"), "PBCEL-62");
+  assert.equal(normPlaca("abc-1d23"), "ABC1D23");
+  assert.ok(placaValida("ABC1D23") && placaValida("ABC1234"));
+  assert.ok(!placaValida("AB1D234"));
+});
+
+test("leitura das planilhas", () => {
+  assert.equal(lerFrotas(FROTAS).length, 6);
+  assert.deepEqual(lerFrotas("AL-01 AAA1A11")[0], { numero: "AL01", placa: "AAA1A11" });
+  const a = lerAparelhos(APARELHOS);
+  assert.equal(a.length, 8);
+  assert.deepEqual(a[0], { frota: "206", codigo: "", status: "entregue", placa: "" });
+  assert.deepEqual(a[4], { frota: "", codigo: "PBCEL-34", status: "configurado", placa: "" });
+});
+
+test("importação aponta as divergências sem perder dados", () => {
+  const p = planejarImportacao({ textoFrotas: FROTAS, textoAparelhos: APARELHOS });
+  assert.deepEqual(p.aparelhos.map((a) => a.codigo), ["PBCEL-20", "PBCEL-31", "PBCEL-34", "PBCEL-41", "PBCEL-42", "PBCEL-61"]);
+  assert.equal(p.aparelhos[0].frota, "152");
+  assert.equal(p.divergencias.length, 3);
+  assert.match(p.divergencias.join("|"), /PBCEL-20 aparece duas vezes/);
+  assert.match(p.divergencias.join("|"), /Frota 129: a planilha de celulares traz duas placas/);
+  assert.match(p.divergencias.join("|"), /Frota 230: .*DDD4D44 é da frota 174/);
+  assert.equal(p.frotas.find((f) => f.numero === "129").placa, "GGG7G77");
+  assert.deepEqual(p.relacao.sort(), ["152", "154", "174", "206", "230", "AL01"]);
+});
+
+test("importação não regrava o que já existe", () => {
+  const p = planejarImportacao({
+    textoFrotas: FROTAS, textoAparelhos: APARELHOS,
+    frotasAtuais: { 152: { numero: "152", placa: "BBB2B22" } },
+    aparelhosAtuais: { "PBCEL-20": {} }
+  });
+  assert.ok(!p.frotas.some((f) => f.numero === "152"));
+  assert.ok(!p.aparelhos.some((a) => a.codigo === "PBCEL-20"));
+});
+
+test("pendências", () => {
+  const frotas = { 1: { numero: "1", placa: "AAA1A11" }, 2: { numero: "2", placa: "AAA1A11" }, 3: { numero: "3", placa: "", naRelacao: false } };
+  const aparelhos = {
+    "PBCEL-01": { codigo: "PBCEL-01", status: "entregue", frota: "1", recebedor: "Ana" },
+    "PBCEL-03": { codigo: "PBCEL-03", status: "entregue", frota: "1" },
+    "PBCEL-04": { codigo: "PBCEL-04", status: "configurado", frota: "2", atualizado: new Date(2026, 0, 1) }
+  };
+  const p = Object.fromEntries(pendencias({ frotas, aparelhos }, new Date(2026, 0, 20).getTime()).map((x) => [x.chave, x.itens]));
+  assert.deepEqual(p.placa, ["AAA1A11: frotas 1, 2"]);
+  assert.deepEqual(p.relacao, ["Frota 3"]);
+  assert.deepEqual(p.sem, ["Frota 2", "Frota 3"]);
+  assert.deepEqual(p.dois, ["Frota 1: PBCEL-01, PBCEL-03"]);
+  assert.deepEqual(p.nome, ["PBCEL-03 (frota 1)"]);
+  assert.deepEqual(p.pulados, ["PBCEL-02"]);
+  assert.deepEqual(p.reserva, ["PBCEL-04 → frota 2"]);
+});
+
+test("movimentação", () => {
+  const antes = { status: "entregue", frota: "1", recebedor: "Ana" };
+  assert.equal(nomeAcao(null, {}), "Cadastro");
+  assert.equal(nomeAcao({ status: "configurado" }, { status: "entregue", frota: "1" }), "Entrega");
+  assert.equal(nomeAcao(antes, { status: "entregue", frota: "2" }), "Troca de frota");
+  assert.equal(nomeAcao(antes, { status: "entregue", frota: "1" }), "Troca de quem está com o aparelho");
+  assert.equal(nomeAcao(antes, { status: "configurado", frota: "" }), "Recolhido");
+  assert.match(validarMovimento({ status: "entregue", frota: "", recebedor: "Ana" }, null, {}), /informe a frota/);
+  assert.match(validarMovimento({ status: "entregue", frota: "1", recebedor: "" }, null, {}), /para quem/);
+  assert.match(validarMovimento({ status: "extraviado", frota: "", recebedor: "", obs: "" }, null, {}), /descreva/);
+  assert.match(validarMovimento({ status: "entregue", frota: "9", recebedor: "Ana" }, null, { 9: { ativa: false } }), /inativa/);
+  assert.equal(validarMovimento({ ...antes }, antes, {}), "Nada mudou.");
+  assert.equal(validarMovimento({ status: "entregue", frota: "1", recebedor: "Bruno" }, antes, {}), "");
+});
+
+test("exportação no formato da planilha", () => {
+  const rows = linhasExportacao(
+    { 1: { numero: "1", placa: "AAA1A11" }, 2: { numero: "2", placa: "" } },
+    { "PBCEL-02": { codigo: "PBCEL-02", status: "configurado", frota: "" }, "PBCEL-01": { codigo: "PBCEL-01", status: "entregue", frota: "1", recebedor: "Ana" } });
+  assert.equal(rows[1][1], "PBCEL-01");
+  assert.equal(rows[1][4], "Ana");
+  assert.equal(rows[2][0], "A DEF.");
+  assert.deepEqual(rows[3].slice(0, 2), ["2", "ESTÁ SEM CELULAR"]);
+});
+
+// confere a importação com as planilhas reais, se elas estiverem no computador (não vão para o GitHub)
+const real = new URL("../dados-reais/", import.meta.url);
+test("planilhas reais", { skip: !fs.existsSync(new URL("aparelhos.txt", real)) }, () => {
+  const p = planejarImportacao({
+    textoFrotas: fs.readFileSync(new URL("frotas.txt", real), "utf8"),
+    textoAparelhos: fs.readFileSync(new URL("aparelhos.txt", real), "utf8")
+  });
+  assert.equal(p.aparelhos.length, 58);
+  assert.equal(p.frotas.length, 79);
+  assert.equal(p.divergencias.length, 3);
+  assert.equal(p.invalidas.length, 0);
+});

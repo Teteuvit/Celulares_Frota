@@ -1,0 +1,77 @@
+:root{--fundo:#dfe5ec;--cartao:#fff;--texto:#0b1220;--fraco:#3f4d63;--linha:#bcc7d5;--azul:#007aa3;--azul-claro:#eaf7fc;--noite:#0d2e3d;--petroleo:#103647;--sombra:0 1px 3px rgba(15,23,42,.12),0 6px 18px rgba(15,23,42,.10)}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,Arial,sans-serif;background:var(--fundo);color:var(--texto)}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+aside{background:var(--noite);color:#fff;padding:20px 14px;display:flex;flex-direction:column;gap:22px;position:sticky;top:0;height:100vh}
+.marca{font-weight:700;font-size:17px;line-height:1.25;padding:4px 8px}
+.marca small{display:block;font-weight:400;font-size:12px;color:#b9c7d6}
+nav{display:flex;flex-direction:column;gap:4px}
+nav button{border:0;background:none;color:#eef2f7;padding:10px 12px;border-radius:9px;cursor:pointer;font:inherit;text-align:left;display:flex;justify-content:space-between;align-items:center}
+nav button:hover{background:rgba(255,255,255,.07)}
+nav button.ativo{background:var(--azul);font-weight:600}
+nav .cont{background:#dc2626;color:#fff;border-radius:99px;font-size:11px;padding:0 7px;font-weight:700}
+.rodape{margin-top:auto;font-size:12px;color:#cbd5e1}
+.rodape button{margin-top:6px;width:100%;background:none;border:1px solid #475569;color:#e2e8f0;border-radius:8px;padding:6px;cursor:pointer;font:inherit;font-size:12px}
+.conteudo{padding:26px 28px 70px;max-width:1180px;min-width:0}
+h1{font-size:23px;margin:0}
+.sub{color:var(--fraco);margin:2px 0 18px}
+.proto{display:inline-block;background:#fde68a;color:#713f12;border-radius:99px;padding:3px 12px;font-size:12px;font-weight:600;margin-bottom:12px}
+.cartao{background:var(--cartao);border:1px solid var(--linha);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:var(--sombra)}
+input,select,textarea,.btn{font:inherit;padding:9px 12px;border:1px solid #7c8aa0;border-radius:9px;background:#fff;color:var(--texto)}
+input,select,textarea{width:100%}
+:focus-visible{outline:3px solid #7fd0ea;outline-offset:1px}
+.btn{cursor:pointer;font-weight:600;width:auto}
+.btn:hover{background:#f1f5f9}
+.btn.principal{background:var(--azul);border-color:var(--azul);color:#fff}
+.btn.principal:hover{background:#00678a}
+.btn.peq{padding:5px 10px;font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--linha);border-radius:12px;padding:12px 14px;box-shadow:var(--sombra);cursor:pointer;text-align:left;font:inherit;color:inherit}
+.kpi b{display:block;font-size:26px;line-height:1.2}
+.kpi span{color:var(--fraco);font-size:13px}
+.barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.barra input{max-width:300px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid #7c8aa0;background:#fff;border-radius:99px;padding:5px 12px;cursor:pointer;font:600 13px "Segoe UI",system-ui,sans-serif;color:var(--texto)}
+.chip.ativo{background:var(--noite);border-color:var(--noite);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--fraco);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;border-bottom:2px solid var(--linha);padding:8px 10px}
+td{border-bottom:1px solid #e2e8f0;padding:8px 10px;vertical-align:middle}
+tr:hover td{background:#f8fafc}
+.cod{font:700 14px Consolas,monospace}
+.placa{display:inline-block;border:1.5px solid #334155;border-top:5px solid #1e40af;border-radius:5px;padding:0 8px;font:700 13px/1.6 Consolas,monospace;letter-spacing:1px;background:#fff}
+.selo{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;color:#fff}
+.s-entregue{background:#166534}.s-configurado{background:#1d4ed8}.s-manutencao{background:#92400e}.s-extraviado{background:#b91c1c}.s-baixado{background:#475569}
+.fraco{color:var(--fraco);font-size:13px}
+.vazio{color:var(--fraco);text-align:center;padding:24px}
+.aviso{background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
+.erro{background:#fee2e2;border:1px solid #ef4444;border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label.campo{display:block;font-size:13px;font-weight:600;color:var(--fraco)}
+label.campo>*{margin-top:4px}
+dialog{border:0;border-radius:14px;padding:0;width:min(520px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(13,46,61,.55)}
+dialog .topo{background:var(--noite);color:#fff;padding:14px 18px;font-weight:600}
+dialog .corpo{padding:18px;display:grid;gap:12px}
+dialog .acoes{display:flex;gap:8px;justify-content:flex-end;padding:0 18px 18px}
+.hist{border-left:3px solid var(--linha);padding:4px 0 10px 12px;margin-left:4px}
+.hist b{font-size:14px}
+.pend h3{margin:0 0 6px;font-size:16px}
+.link{border:0;background:none;padding:2px 6px;color:var(--azul);font:600 13px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.link:hover{text-decoration:underline}
+.pend ul{margin:6px 0 0;padding-left:20px}
+@media(max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;padding:12px}nav{flex-direction:row;flex-wrap:wrap}.rodape{display:none}.conteudo{padding:16px}.grade{grid-template-columns:1fr}.oculta-mobile{display:none}}
+/* ---- versão real ---- */
+[hidden]{display:none!important}
+.marca{display:flex;flex-direction:column;gap:10px;text-align:center}
+.marca img{display:block;width:100%;height:auto;background:#fff;border-radius:10px;padding:12px 14px}
+.entrada{min-height:100vh;display:grid;place-items:center;padding:20px;background:linear-gradient(160deg,#0d2e3d,#103647 55%,#007aa3)}
+.cartao-login{background:#fff;border-radius:16px;padding:30px 28px;width:min(380px,100%);display:grid;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.cartao-login h1{text-align:center}
+.cartao-login .sub{text-align:center;margin:0}
+.logo-empresa{width:100%;height:auto}
+.rodape span{display:block;word-break:break-all}
+#aviso{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--noite);color:#fff;padding:10px 18px;border-radius:10px;box-shadow:var(--sombra);opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
+#aviso.mostrar{opacity:1}
+.btn:disabled{opacity:.6;cursor:wait}
+@media(max-width:820px){.rodape{display:flex;gap:10px;align-items:center;margin:0}.rodape button{width:auto;margin:0;padding:6px 14px}.marca{flex-direction:row;align-items:center;text-align:left}.marca img{width:120px;padding:6px 8px}}

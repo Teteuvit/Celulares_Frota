@@ -1,0 +1,73 @@
+rules_version = '2';
+// Regras do Firestore dos Celulares da Frota (cole em Firestore > Regras > Publicar).
+// Perfis:
+//   administrador  o e-mail em admin(): tudo, inclusive importar planilhas e resolver divergências
+//   editor         cadastra e movimenta aparelhos, cadastra e edita frotas
+//   consulta       só vê
+// Os demais usuários recebem o perfil em usuarios/{email}, campo "perfil", criado SOMENTE pelo Console.
+// Todo cadastro ou movimentação de aparelho precisa gravar junto um registro no histórico, que não pode ser alterado nem apagado.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function logado() { return request.auth != null; }
+    function email() { return request.auth.token.email; }
+    function admin() { return logado() && email() == "matheuscarvalho@celulares.frota"; }
+    function perfil() { return get(/databases/$(database)/documents/usuarios/$(email())).data.perfil; }
+    function temPerfil() { return admin() || (logado() && perfil() in ['editor', 'consulta']); }
+    function podeEditar() { return admin() || (logado() && perfil() == 'editor'); }
+    function registro(id) { return /databases/$(database)/documents/historico/$(id); }
+
+    match /usuarios/{usuario} {
+      allow get: if logado() && email() == usuario;
+    }
+
+    match /frotas/{numero} {
+      allow read: if temPerfil();
+      allow create, update: if podeEditar()
+        && request.resource.data.numero == numero
+        && numero.matches('^[A-Z0-9]{1,10}$')
+        && request.resource.data.placa is string
+        && (request.resource.data.placa == '' || request.resource.data.placa.matches('^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$'))
+        && request.resource.data.ativa is bool
+        && request.resource.data.contrato is string;
+      allow delete: if admin();
+    }
+
+    match /aparelhos/{codigo} {
+      allow read: if temPerfil();
+      allow create, update: if podeEditar()
+        && request.resource.data.codigo == codigo
+        && codigo.matches('^PBCEL-[0-9]{2,3}$')
+        && request.resource.data.status in ['entregue', 'configurado', 'manutencao', 'extraviado', 'baixado']
+        && request.resource.data.frota is string
+        && request.resource.data.recebedor is string
+        && request.resource.data.contrato is string
+        // entregue exige frota e nome de quem recebeu; manutenção, extravio e baixa não ficam presos a frota
+        && (request.resource.data.status != 'entregue' || (request.resource.data.frota != '' && request.resource.data.recebedor.size() >= 3))
+        && (request.resource.data.status in ['entregue', 'configurado'] || request.resource.data.frota == '')
+        && request.resource.data.atualizado == request.time
+        && request.resource.data.atualizadoPor == email()
+        // cada gravação aponta para um registro novo do histórico, criado na mesma operação
+        && request.resource.data.ultimoRegistro is string
+        && (resource == null || request.resource.data.ultimoRegistro != resource.data.ultimoRegistro)
+        && getAfter(registro(request.resource.data.ultimoRegistro)).data.codigo == codigo;
+      allow delete: if admin();
+    }
+
+    match /historico/{id} {
+      allow read: if temPerfil();
+      allow create: if podeEditar()
+        && request.resource.data.email == email()
+        && request.resource.data.quando == request.time
+        && request.resource.data.codigo is string
+        && request.resource.data.acao is string
+        && request.resource.data.quem is string
+        && request.resource.data.quem.size() > 0;
+      allow update, delete: if false;
+    }
+
+    match /divergencias/{id} {
+      allow read: if temPerfil();
+      allow create, delete: if admin();
+    }
+  }
+}

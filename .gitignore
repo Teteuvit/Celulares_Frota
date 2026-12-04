@@ -1,0 +1,14 @@
+node_modules/
+.vercel/
+# dados reais (placas) e protótipo com dados reais: nunca vão para o GitHub
+dados-reais/
+prototipo/
+# chaves e segredos
+.env
+.env.*
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+# planilhas
+*.xlsx
+*.csv
