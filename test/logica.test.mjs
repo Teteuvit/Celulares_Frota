@@ -132,3 +132,38 @@ test("adicionar frotas em quantidade", () => {
   assert.deepEqual(s.atualizadas, ["160"]);
   assert.deepEqual(s.novas, ["161"]); // a placa antiga da 160 ficou livre
 });
+
+import { planejarAparelhos } from "../public/logica.js";
+test("adicionar aparelhos em quantidade", () => {
+  const atuais = { "PBCEL-01": { codigo: "PBCEL-01", status: "entregue", frota: "208" }, "PBCEL-02": { codigo: "PBCEL-02", status: "configurado", frota: "" } };
+  const texto = [
+    "FROTA\tCÓDIGO DO CELULAR",
+    "206\tESTÁ SEM CELULAR", "216\tNÃO TEM",
+    "208\tPBCEL-01", "204\tPBCEL-02",
+    "152\tPBCEL-20", "154\tPBCEL-20",
+    "AL-01\tPBCEL-31\tJoão da Silva",
+    "A DEF.\tPBCEL-34",
+    "232\tPBCEL-59\tCONFIGURADO",
+    "129\tPBCEL-41\tENTREGUE\tAAA1A11", "129\tPBCEL-42",
+    "208\tPBCEL-62",
+    "99\tXPTO"
+  ].join("\n");
+  const r = planejarAparelhos(texto, atuais, { 152: {}, 208: {} });
+  assert.deepEqual(r.semCelular, ["206", "216"]);
+  assert.deepEqual(r.iguais, ["PBCEL-01"]);
+  assert.equal(r.jaCadastrados[0].codigo, "PBCEL-02");
+  assert.deepEqual(r.repetidos, ["PBCEL-20"]);
+  assert.deepEqual(r.invalidas, ["99\tXPTO"]);
+  assert.deepEqual(r.gravar, [
+    { codigo: "PBCEL-20", status: "entregue", frota: "152", recebedor: "" },
+    { codigo: "PBCEL-31", status: "entregue", frota: "AL01", recebedor: "João da Silva" },
+    { codigo: "PBCEL-34", status: "configurado", frota: "", recebedor: "" },
+    { codigo: "PBCEL-59", status: "configurado", frota: "232", recebedor: "" },
+    { codigo: "PBCEL-41", status: "entregue", frota: "129", recebedor: "" },
+    { codigo: "PBCEL-42", status: "entregue", frota: "129", recebedor: "" },
+    { codigo: "PBCEL-62", status: "entregue", frota: "208", recebedor: "" }
+  ]);
+  assert.deepEqual(r.frotasNovas, ["AL01", "232", "129"]);
+  assert.deepEqual(r.frotaDupla, [{ frota: "129", codigos: ["PBCEL-41", "PBCEL-42"] }]);
+  assert.deepEqual(r.frotaOcupada, [{ frota: "208", codigo: "PBCEL-62", com: ["PBCEL-01"] }]);
+});

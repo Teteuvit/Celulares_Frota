@@ -52,9 +52,10 @@ service cloud.firestore {
         && request.resource.data.ultimoRegistro is string
         && (resource == null || request.resource.data.ultimoRegistro != resource.data.ultimoRegistro)
         && getAfter(registro(request.resource.data.ultimoRegistro)).data.codigo == codigo
-        // entregue exige o nome de quem recebeu (área restrita), menos na importação da planilha antiga
+        // entregue exige o nome de quem recebeu (área restrita), menos na importação e no cadastro em quantidade
+        // (esses ficam na Conferência até alguém informar o nome)
         && (request.resource.data.status != 'entregue'
-            || getAfter(registro(request.resource.data.ultimoRegistro)).data.acao == 'Importado da planilha'
+            || getAfter(registro(request.resource.data.ultimoRegistro)).data.acao in ['Importado da planilha', 'Cadastro em quantidade']
             || getAfter(responsavel(codigo)).data.recebedor.size() >= 3);
       allow delete: if admin();
     }

@@ -182,3 +182,47 @@ export function planejarFrotas(texto, frotasAtuais = {}, substituir = false) {
   }
   return r;
 }
+
+// "Adicionar aparelhos em quantidade": FROTA<tab>CÓDIGO, e opcionalmente STATUS, PLACA e/ou nome de quem recebeu (em qualquer ordem)
+export function planejarAparelhos(texto, aparelhosAtuais = {}, frotasAtuais = {}) {
+  const r = { gravar: [], frotasNovas: [], semCelular: [], iguais: [], jaCadastrados: [], repetidos: [], invalidas: [], frotaOcupada: [], frotaDupla: [] };
+  const vistos = new Set(), naLista = {};
+  for (const linha of String(texto || "").split(/\r?\n/)) {
+    if (!linha.trim()) continue;
+    const c = linha.split(/\t|;/).map((x) => x.trim());
+    if (/^frota$/i.test(c[0])) continue;                                  // cabeçalho
+    const semFrota = /^A\s*DEF/i.test(c[0]) || c[0] === "" || c[0] === "-";
+    const frota = semFrota ? "" : normFrota(c[0]);
+    if (!/^PBCEL/i.test(c[1] || "")) {                                   // "ESTÁ SEM CELULAR", "NÃO TEM"...
+      if (frota && /SEM|N[ÃA]O TEM/i.test(c[1] || "")) r.semCelular.push(frota); else r.invalidas.push(linha.trim());
+      continue;
+    }
+    const codigo = normCodigo(c[1]);
+    if (!codigoValido(codigo) || (frota && !/^[A-Z0-9]{1,10}$/.test(frota))) { r.invalidas.push(linha.trim()); continue; }
+    let status = frota ? "entregue" : "configurado", recebedor = "";
+    for (const extra of c.slice(2).filter(Boolean)) {
+      if (/^CONFIG/i.test(extra)) status = "configurado";
+      else if (/^ENTREG/i.test(extra)) status = frota ? "entregue" : "configurado";
+      else if (placaValida(normPlaca(extra)) && !/\s/.test(extra)) continue; // placa: fica na frota
+      else recebedor = nomeLimpo(extra);
+    }
+    if (status !== "entregue") recebedor = "";
+    if (vistos.has(codigo)) { r.repetidos.push(codigo); continue; }
+    vistos.add(codigo);
+    const atual = aparelhosAtuais[codigo];
+    if (atual) {
+      if (atual.status === status && (atual.frota || "") === frota) r.iguais.push(codigo);
+      else r.jaCadastrados.push({ codigo, agora: rotulo(atual.status, atual.frota), lista: rotulo(status, frota) });
+      continue;
+    }
+    if (frota && !frotasAtuais[frota] && !r.frotasNovas.includes(frota)) r.frotasNovas.push(frota);
+    if (status === "entregue") {
+      const ocupada = entreguesDaFrota(aparelhosAtuais, frota).map((a) => a.codigo);
+      if (ocupada.length) r.frotaOcupada.push({ frota, codigo, com: ocupada });
+      if (naLista[frota]) r.frotaDupla.push({ frota, codigos: [naLista[frota], codigo] });
+      naLista[frota] = naLista[frota] || codigo;
+    }
+    r.gravar.push({ codigo, status, frota, recebedor });
+  }
+  return r;
+}

@@ -4,7 +4,7 @@ import { getFirestore, doc, getDoc, collection, onSnapshot, query, orderBy, limi
 import { firebaseConfig } from "./firebase-config.js";
 import {
   CONTRATO, STATUS, dois, normFrota, normPlaca, placaValida, nomeLimpo, normCodigo, codigoValido, numCod, rotulo, dataBR,
-  planejarImportacao, planejarFrotas, entreguesDaFrota, pendencias, nomeAcao, validarMovimento, linhasExportacao, csv
+  planejarImportacao, planejarFrotas, planejarAparelhos, entreguesDaFrota, pendencias, nomeAcao, validarMovimento, linhasExportacao, csv
 } from "./logica.js";
 
 const ADMIN = "matheuscarvalho@celulares.frota"; // o mesmo e-mail de admin() no firestore.rules
@@ -169,7 +169,7 @@ function telaAparelhos() {
     (!q || [a.codigo, a.frota, E.frotas[a.frota]?.placa, a.recebedor].join(" ").toLowerCase().includes(q)));
   $("#tela").innerHTML = `
     <div class="barra" style="justify-content:space-between"><div><h1>Aparelhos</h1><p class="sub" style="margin:0">${CONTRATO} · ${todos.length} aparelhos cadastrados</p></div>
-      <div class="barra" style="margin:0">${logado() ? '<button class="btn" id="exportar">Exportar planilha</button>' : ""}${podeEditar() ? '<button class="btn principal" id="novo">+ Cadastrar aparelho</button>' : ""}</div></div>
+      <div class="barra" style="margin:0">${logado() ? '<button class="btn" id="exportar">Exportar planilha</button>' : ""}${podeEditar() ? '<button class="btn" id="apQuantidade">Adicionar em quantidade</button><button class="btn principal" id="novo">+ Cadastrar aparelho</button>' : ""}</div></div>
     <div class="kpis" style="margin-top:14px">
       <button class="kpi" data-f="entregue"><b>${conta("entregue")}</b><span>Entregues às frotas</span></button>
       <button class="kpi" data-f="configurado"><b>${conta("configurado")}</b><span>Configurados (disponíveis)</span></button>
@@ -199,6 +199,7 @@ function telaAparelhos() {
   document.querySelectorAll("[data-mov]").forEach((x) => (x.onclick = () => movimentar(x.dataset.mov)));
   document.querySelectorAll("[data-hist]").forEach((x) => (x.onclick = () => verHistorico(x.dataset.hist)));
   $("#novo") && ($("#novo").onclick = cadastrar);
+  $("#apQuantidade") && ($("#apQuantidade").onclick = aparelhosEmQuantidade);
   $("#exportar") && ($("#exportar").onclick = exportar);
 }
 
@@ -316,6 +317,57 @@ function itemHist(x) {
 function verHistorico(codigo) {
   const h = E.historico.filter((x) => x.codigo === codigo);
   caixa(`Histórico ${codigo}`, h.map(itemHist).join("") || '<p class="fraco">Sem registros.</p>', "Fechar", null, null, true);
+}
+
+// cola a lista copiada do Excel (FROTA e CÓDIGO, opcional o nome de quem recebeu) e cadastra tudo de uma vez
+function aparelhosEmQuantidade() {
+  const plano = () => planejarAparelhos($("#fLista").value, E.aparelhos, E.frotas);
+  const bloco = (titulo, itens, classe) => itens.length ? `<div class="${classe}"><b>${titulo} (${itens.length}):</b> ${itens.map(esc).join(", ")}</div>` : "";
+  caixa("Adicionar aparelhos em quantidade", `
+    <div class="fraco">Copie no Excel as colunas <b>FROTA</b> e <b>CÓDIGO DO CELULAR</b> e cole abaixo. Pode incluir uma 3ª coluna com o <b>nome de quem recebeu</b>.
+      Com frota vira <b>Entregue</b>; "A DEF." vira <b>Configurado</b> sem frota; "ESTÁ SEM CELULAR" é ignorado. Aparelhos já cadastrados não são alterados (use Movimentar).</div>
+    <textarea id="fLista" rows="12" placeholder="208&#9;PBCEL-01&#10;204&#9;PBCEL-03&#10;A DEF.&#9;PBCEL-34" style="font-family:Consolas,monospace"></textarea>
+    <div id="fPrevia"></div>
+    ${campoQuem()}`, "Adicionar",
+    () => {
+      const previa = () => {
+        if (!$("#fLista").value.trim()) { $("#fPrevia").innerHTML = ""; return; }
+        const r = plano();
+        const ent = r.gravar.filter((a) => a.status === "entregue");
+        $("#fPrevia").innerHTML =
+          `<div style="margin-bottom:6px">Vai cadastrar <b>${r.gravar.length}</b> aparelho(s): ${ent.length} entregue(s), ${r.gravar.length - ent.length} configurado(s).` +
+          `${r.frotasNovas.length ? ` Frotas novas criadas: ${esc(r.frotasNovas.join(", "))}.` : ""} Já iguais: ${r.iguais.length}. Sem celular (ignoradas): ${r.semCelular.length}.</div>` +
+          (ent.some((a) => !a.recebedor) ? `<div class="fraco" style="margin-bottom:6px">${ent.filter((a) => !a.recebedor).length} entregue(s) sem nome de quem recebeu: ficam na Conferência para completar.</div>` : "") +
+          bloco("Já cadastrados com outra situação, não alterados", r.jaCadastrados.map((x) => `${x.codigo} (hoje: ${x.agora}; lista: ${x.lista})`), "aviso") +
+          bloco("Código repetido na lista, valeu o primeiro", r.repetidos, "aviso") +
+          bloco("Frota já tem celular entregue", r.frotaOcupada.map((x) => `${x.frota}: ${x.codigo} (já tem ${x.com.join(", ")})`), "aviso") +
+          bloco("Frota com mais de um celular na lista", r.frotaDupla.map((x) => `${x.frota}: ${x.codigos.join(", ")}`), "aviso") +
+          bloco("Linhas inválidas, ignoradas", r.invalidas, "erro");
+      };
+      $("#fLista").oninput = previa;
+      $("#fLista").focus();
+    },
+    async () => {
+      const r = plano();
+      if (!r.gravar.length) return "Nada novo para cadastrar.";
+      const quem = nomeLimpo($("#fQuem").value); lembrarNome(quem);
+      if (r.frotasNovas.length) {
+        const b = writeBatch(db);
+        r.frotasNovas.forEach((n) => b.set(doc(db, "frotas", n), { numero: n, placa: "", contrato: CONTRATO, ativa: true }));
+        await b.commit();
+      }
+      for (let i = 0; i < r.gravar.length; i += 6) {
+        const b = writeBatch(db), agora = serverTimestamp();
+        r.gravar.slice(i, i + 6).forEach((a) => {
+          const id = idRegistro(a.codigo);
+          b.set(doc(db, "historico", id), { quando: agora, codigo: a.codigo, acao: "Cadastro em quantidade", de: "", para: rotulo(a.status, a.frota), obs: "", recebedor: a.recebedor, quem, email: E.email });
+          b.set(doc(db, "responsaveis", a.codigo), { recebedor: a.recebedor, atualizado: agora, atualizadoPor: E.email });
+          b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: a.status, frota: a.frota, contrato: CONTRATO, atualizado: agora, ultimoRegistro: id });
+        });
+        await b.commit();
+      }
+      aviso(`${r.gravar.length} aparelho(s) cadastrado(s).`);
+    });
 }
 
 // ---------- Frotas ----------
