@@ -171,7 +171,7 @@ function telaAparelhos() {
     <div class="kpis" style="margin-top:14px">
       <button class="kpi" data-f="entregue"><b>${conta("entregue")}</b><span>Entregues às frotas</span></button>
       <button class="kpi" data-f="configurado"><b>${conta("configurado")}</b><span>Configurados (disponíveis)</span></button>
-      <button class="kpi" data-f="manutencao"><b>${conta("manutencao") + conta("extraviado")}</b><span>Manutenção / extraviados</span></button>
+      <button class="kpi" data-f="manutencao"><b>${conta("manutencao") + conta("extraviado") + conta("indefinido")}</b><span>Manutenção / extraviados / sem local</span></button>
       <button class="kpi" id="kSem"><b>${semCel}</b><span>Frotas sem celular</span></button>
     </div>
     <div class="cartao">
@@ -207,7 +207,7 @@ const lembrarNome = (n) => localStorage.setItem("celulares-quem", n);
 const nomeSalvo = () => localStorage.getItem("celulares-quem") || E.nome || "";
 
 // grava aparelho + registro no histórico (+ frota nova e recolhimento dos outros aparelhos da frota) de uma vez
-async function gravar({ codigo, antes, depois, obs, quem, recolher }) {
+async function gravar({ codigo, antes, depois, obs, quem, recolher, destino = "configurado" }) {
   const b = writeBatch(db);
   const agora = serverTimestamp();
   if (depois.frota && !E.frotas[depois.frota])
@@ -219,9 +219,9 @@ async function gravar({ codigo, antes, depois, obs, quem, recolher }) {
   };
   if (recolher && depois.status === "entregue")
     entreguesDaFrota(E.aparelhos, depois.frota).filter((a) => a.codigo !== codigo).forEach((a) => {
-      const id = registrar(a.codigo, "Recolhido (troca)", rotulo(a.status, a.frota) + (a.recebedor ? ` (com ${a.recebedor})` : ""), rotulo("configurado", ""), `Substituído por ${codigo} na frota ${depois.frota}`, "");
+      const id = registrar(a.codigo, "Recolhido (troca)", rotulo(a.status, a.frota) + (a.recebedor ? ` (com ${a.recebedor})` : ""), rotulo(destino, ""), `Substituído por ${codigo} na frota ${depois.frota}.${obs ? " " + obs : ""}`, "");
       b.set(doc(db, "responsaveis", a.codigo), { recebedor: "", atualizado: agora, atualizadoPor: E.email });
-      b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: "configurado", frota: "", contrato: a.contrato || CONTRATO, atualizado: agora, ultimoRegistro: id });
+      b.set(doc(db, "aparelhos", a.codigo), { codigo: a.codigo, status: destino, frota: "", contrato: a.contrato || CONTRATO, atualizado: agora, ultimoRegistro: id });
     });
   const de = antes ? rotulo(antes.status, antes.frota) + (antes.recebedor ? ` (com ${antes.recebedor})` : "") : "";
   const id = registrar(codigo, nomeAcao(antes, depois), de, rotulo(depois.status, depois.frota), obs, depois.recebedor);
@@ -241,8 +241,13 @@ function avisoFrota(codigoAtual) {
   const nova = frota && !E.frotas[frota];
   $("#fAviso").innerHTML =
     (outros.length ? `<div class="aviso">A frota <b>${esc(frota)}</b> já está com <b>${outros.map((a) => a.codigo).join(", ")}</b>.
-      <label style="display:flex;gap:8px;margin-top:6px;font-weight:600"><input type="checkbox" id="fRecolher" checked style="width:auto"> Recolher ${outros.length > 1 ? "esses aparelhos" : "esse aparelho"} (volta para Configurado)</label>
-      <span class="fraco">Desmarque só se a frota realmente usa dois celulares.</span></div>` : "") +
+      <label style="display:flex;gap:8px;margin-top:6px;font-weight:600"><input type="checkbox" id="fRecolher" checked style="width:auto"> Recolher ${outros.length > 1 ? "esses aparelhos" : "esse aparelho"} da frota</label>
+      <label class="campo" style="margin-top:6px">O que fazer com ${outros.length > 1 ? "eles" : "ele"}?<select id="fDestino">
+        <option value="configurado">Configurado (disponível)</option>
+        <option value="indefinido">Sem localização definida</option>
+        <option value="manutencao">Em manutenção</option>
+        <option value="extraviado">Extraviado / roubado</option></select></label>
+      <span class="fraco">Sua observação abaixo também é gravada no histórico ${outros.length > 1 ? "deles" : "dele"}. Desmarque só se a frota realmente usa dois celulares.</span></div>` : "") +
     (nova ? `<div class="aviso">A frota <b>${esc(frota)}</b> não está cadastrada. Ela será criada ao salvar (confira o número).</div>` : "");
 }
 
@@ -255,7 +260,7 @@ function cadastrar() {
     <label class="campo">Frota <span style="font-weight:400">(obrigatória se entregue; opcional para reservar)</span><input id="fFrota" list="lfrotas" placeholder="Ex.: 152 ou AL01">${opcoesFrotas()}</label>
     <div id="fAviso"></div>
     ${campoPara("")}
-    <label class="campo">Observação<textarea id="fObs" rows="2"></textarea></label>
+    <label class="campo">Observação<textarea id="fObs" rows="2" placeholder="Ex.: motivo da troca, número do B.O., quem autorizou"></textarea></label>
     ${campoQuem()}`, "Cadastrar",
     () => {
       const ajustar = () => { $("#lPara").hidden = $("#fSt").value !== "entregue"; avisoFrota(null); };
@@ -269,7 +274,7 @@ function cadastrar() {
       const erro = validarMovimento({ status, frota, recebedor, obs: $("#fObs").value }, null, E.frotas);
       if (erro) return erro;
       const quem = nomeLimpo($("#fQuem").value); lembrarNome(quem);
-      await gravar({ codigo, antes: null, depois: { status, frota, recebedor }, obs: nomeLimpo($("#fObs").value), quem, recolher: $("#fRecolher")?.checked });
+      await gravar({ codigo, antes: null, depois: { status, frota, recebedor }, obs: nomeLimpo($("#fObs").value), quem, recolher: $("#fRecolher")?.checked, destino: $("#fDestino")?.value || "configurado" });
       aviso(`${codigo} cadastrado.`);
     });
 }
@@ -302,7 +307,7 @@ function movimentar(codigo) {
       const erro = validarMovimento({ status, frota, recebedor, obs: $("#fObs").value }, a, E.frotas);
       if (erro) return erro;
       const quem = nomeLimpo($("#fQuem").value); lembrarNome(quem);
-      await gravar({ codigo, antes: a, depois: { status, frota, recebedor }, obs: nomeLimpo($("#fObs").value), quem, recolher: $("#fRecolher")?.checked });
+      await gravar({ codigo, antes: a, depois: { status, frota, recebedor }, obs: nomeLimpo($("#fObs").value), quem, recolher: $("#fRecolher")?.checked, destino: $("#fDestino")?.value || "configurado" });
       aviso(`${codigo} atualizado.`);
     });
 }

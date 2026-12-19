@@ -6,6 +6,7 @@ export const STATUS = {
   configurado: "Configurado (disponível)",
   manutencao: "Em manutenção",
   extraviado: "Extraviado / roubado",
+  indefinido: "Sem localização definida",
   baixado: "Baixado (descartado)"
 };
 
@@ -120,6 +121,7 @@ export function pendencias({ frotas, aparelhos, divergencias = [] }, agora = Dat
     { chave: "dois", t: "Frotas com mais de um celular", d: "Confirme se é intencional ou se falta recolher um aparelho.", itens: ativas.filter((f) => entreguesDaFrota(aparelhos, f.numero).length > 1).map((f) => `Frota ${f.numero}: ${entreguesDaFrota(aparelhos, f.numero).map((a) => a.codigo).join(", ")}`) },
     { chave: "semPlaca", t: "Frotas com celular e sem placa", d: "Cadastre a placa na aba Frotas.", itens: ativas.filter((f) => !f.placa && entreguesDaFrota(aparelhos, f.numero).length).map((f) => `Frota ${f.numero}`) },
     { chave: "nome", t: "Entregues sem nome de quem recebeu", d: "Aparelhos entregues sem o nome registrado. Use \"Movimentar\" e informe o nome.", itens: aps.filter((a) => a.status === "entregue" && !a.recebedor).map((a) => `${a.codigo} (frota ${a.frota})`) },
+    { chave: "indef", t: "Aparelhos sem localização definida", d: "Aparelhos que saíram de uma frota e ainda não se sabe onde estão. Use \"Movimentar\" quando souber.", itens: aps.filter((a) => a.status === "indefinido").map((a) => a.codigo) },
     { chave: "pulados", t: "Códigos pulados na sequência", d: "Aparelhos que podem existir mas não estão cadastrados.", itens: faltando },
     { chave: "reserva", t: "Configurados reservados há mais de 7 dias", d: "Aparelho separado para uma frota e ainda não entregue.", itens: aps.filter((a) => a.status === "configurado" && a.frota && agora - ms(a.atualizado) > 7 * 864e5).map((a) => `${a.codigo} → frota ${a.frota}`) }
   ];

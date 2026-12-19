@@ -167,3 +167,15 @@ test("adicionar aparelhos em quantidade", () => {
   assert.deepEqual(r.frotaDupla, [{ frota: "129", codigos: ["PBCEL-41", "PBCEL-42"] }]);
   assert.deepEqual(r.frotaOcupada, [{ frota: "208", codigo: "PBCEL-62", com: ["PBCEL-01"] }]);
 });
+
+import { STATUS as STATUS_LISTA } from "../public/logica.js";
+test("situação 'sem localização definida'", () => {
+  assert.equal(STATUS_LISTA.indefinido, "Sem localização definida");
+  // aparelho recolhido numa troca, sem saber onde está: não exige frota nem nome
+  assert.equal(validarMovimento({ status: "indefinido", frota: "", recebedor: "", obs: "" }, { status: "entregue", frota: "214", recebedor: "Ana" }, {}), "");
+  const p = pendencias({ frotas: {}, aparelhos: { "PBCEL-33": { codigo: "PBCEL-33", status: "indefinido", frota: "" } } });
+  assert.deepEqual(p.find((x) => x.chave === "indef").itens, ["PBCEL-33"]);
+  const csvRows = linhasExportacao({}, { "PBCEL-33": { codigo: "PBCEL-33", status: "indefinido", frota: "" } });
+  assert.equal(csvRows[1][0], "");
+  assert.equal(csvRows[1][2], "SEM LOCALIZAÇÃO DEFINIDA");
+});

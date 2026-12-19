@@ -42,7 +42,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['codigo', 'status', 'frota', 'contrato', 'atualizado', 'ultimoRegistro'])
         && request.resource.data.codigo == codigo
         && codigo.matches('^PBCEL-[0-9]{2,3}$')
-        && request.resource.data.status in ['entregue', 'configurado', 'manutencao', 'extraviado', 'baixado']
+        && request.resource.data.status in ['entregue', 'configurado', 'manutencao', 'extraviado', 'indefinido', 'baixado']
         && request.resource.data.frota is string
         && request.resource.data.contrato is string
         && (request.resource.data.status != 'entregue' || request.resource.data.frota != '')
